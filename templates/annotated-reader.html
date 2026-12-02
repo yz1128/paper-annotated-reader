@@ -1,106 +1,215 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-lang="bilingual">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PAPER · 双栏批注</title>
 <!--
   用法：
-  1. 替换 DATA 数组（每节 {id,title,en,blocks:[{en,zh,fn,role,note}]}）
-  2. node scripts/prerender.js "<此文件绝对路径>"
-  3. 浏览器验收：.pair 数应等于元信息段数
+  1. 写 <paper>_data.js（const META / const DATA / const PREQ，见 templates/example-data.js）
+  2. node scripts/build-from-data.js <data.js> "<out.html>"
+  3. node scripts/prerender.js "<out.html>"
+  4. python scripts/verify.py "<out.html>" <data.js>   ← 门禁，必须 0 fail
   五色 mark: y=论点 r=概念 b=证据 g=让步 p=方法
+  块 id：每块 blocks[].id 必填 → 渲染成 <div class="pair" id="b-<id>">，
+         PREQ[].anchor 指向它；verify.py 校验全部命中。
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,600;1,400&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  --navy:#0f2137; --navy2:#17304e; --navy3:#22436a;
-  --paper:#faf7f0; --ink:#1b232e; --muted:#6c7079;
-  --rule:#e2dbcc;
-  --y:#ffe9a8; --r:#ffd2cd; --b:#cfe4ff; --g:#cfeccf; --p:#e4d7f8;
   --navH:122px;
+  --gold:#5f9ae0;
+  /* 顶部 chrome（三种主题共用冷蓝家族） */
+  --navy:#0f2137; --navy2:#17304e; --navy3:#22436a;
+  --top-ink:#f2efe6; --top-sub:#9fb3c9; --top-link:#b8c9dc; --top-line:#0a1828;
+  /* 纸面与文字 */
+  --paper:#faf7f0; --ink:#1b232e; --muted:#666a73; --soft-ink:#33404e; --h-ink:#3a5a80;
+  --rule:#e2dbcc; --rule-mid:#e0d4b8;
+  --card:rgba(15,33,55,.05); --zh-bg:#f0ece2; --note-bg:#f5f2ea; --preq-bg:#fbf8f1; --fig-bg:#ffffff;
+  /* 小字标签 */
+  --label:#77694f; --label2:#6a6759; --jump:#7d5f28; --jump2:#6a5027; --jump-line:#c1ab7e;
+  --stop-bar:#cfc2a8; --stop-border:#b9ab8e; --stop-ink:#3c4350; --no-ink:#4a6b8f;
+  --warn:#e08a72; --chip-bg:#dde6f0; --chip-ink:#1f3a5c;
+  --em-ink:#8a3b32; --alt-ink:#2f4f6f;
+  /* 五色语义高亮：每主题各自一套，色相不变 */
+  --y:#ffe9a8; --r:#ffd2cd; --b:#cfe4ff; --g:#cfeccf; --p:#e4d7f8;
+}
+
+/* 护眼：降蓝光、纸色偏暖，对比度仍 ≥4.5 */
+html[data-theme="sepia"]{
+  --paper:#ece5d3; --ink:#2f332a; --muted:#5b5e52; --soft-ink:#3b4036; --h-ink:#3d5a4a;
+  --rule:#d9d0b6; --rule-mid:#d3c8ad;
+  --card:rgba(47,51,42,.05); --zh-bg:#e5ddc8; --note-bg:#e9e2ce; --preq-bg:#efe9d8; --fig-bg:#f6f1e3;
+  --label:#6a5f42; --label2:#625f4e; --jump:#6d5520; --jump2:#5f4a1e; --jump-line:#c0b189;
+  --stop-bar:#c6b894; --stop-border:#b3a482; --stop-ink:#39402f; --no-ink:#4a6350;
+  --chip-bg:#dfd9c2; --chip-ink:#33452f;
+  --em-ink:#8a3b32; --alt-ink:#2f4f6f;
+  --y:#f2e2a6; --r:#efcfc6; --b:#d3e2ea; --g:#d8e5c8; --p:#e2d8e8;
+  --navy:#152a2a; --navy2:#1d3737; --navy3:#274747; --top-line:#0b1a1a;
+}
+
+/* 暗色：深底浅字，五色改用深底可读的实色块 */
+html[data-theme="dark"] .fig img{filter:brightness(.86);}
+html[data-theme="dark"]{
+  --paper:#14181d; --ink:#e4e8ed; --muted:#9aa4b0; --soft-ink:#c8d0da; --h-ink:#8fb6e0;
+  --rule:#2b333d; --rule-mid:#333c47;
+  --card:rgba(255,255,255,.05); --zh-bg:#1b2027; --note-bg:#1a1f26; --preq-bg:#1b2027; --fig-bg:#1b2027;
+  --label:#9a8f74; --label2:#8d8674; --jump:#b79a63; --jump2:#c0a675; --jump-line:#4b4335;
+  --stop-bar:#4a5a6b; --stop-border:#3b4753; --stop-ink:#cfd6de; --no-ink:#8fb6e0;
+  --chip-bg:#243040; --chip-ink:#e9eef5;
+  --em-ink:#e8a196; --alt-ink:#9dc0e6;
+  --y:#6b5a1c; --r:#6d2f2a; --b:#1b3f66; --g:#24462d; --p:#3f2c5c;
+  --navy:#0b1118; --navy2:#131b25; --navy3:#1b2531; --top-line:#05080b;
 }
 *{box-sizing:border-box;}
 html{scroll-behavior:smooth;}
 body{margin:0;background:var(--paper);color:var(--ink);
   font-family:"IBM Plex Sans","Noto Sans SC",-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;}
-.topbar{position:sticky;top:0;z-index:50;background:var(--navy);color:#f2efe6;border-bottom:1px solid #0a1828;}
+.topbar{position:sticky;top:0;z-index:50;background:var(--navy);color:var(--top-ink);border-bottom:1px solid var(--top-line);}
 .topbar-in{max-width:1560px;margin:0 auto;padding:14px 28px 12px;display:flex;align-items:center;gap:26px;flex-wrap:wrap;}
 .brand h1{font-family:"Lora",Georgia,"Songti SC",serif;font-size:19px;font-weight:600;margin:0;line-height:1.3;}
-.brand .sub{font-size:12px;color:#9fb3c9;letter-spacing:.4px;}
-.legend{display:flex;gap:14px;flex-wrap:wrap;margin-left:auto;}
-.lg{display:flex;align-items:center;gap:6px;font-size:12px;color:#cfdae8;}
+.brand .sub{font-size:12px;font-weight:500;color:var(--top-sub);letter-spacing:.4px;}
+.themes{display:flex;gap:4px;margin-left:auto;}
+.themes button{font-family:inherit;font-size:12px;line-height:1;padding:6px 9px;cursor:pointer;
+  color:var(--top-link);background:transparent;border:1px solid rgba(255,255,255,.18);border-radius:4px;}
+.themes button:hover{color:#fff;border-color:rgba(255,255,255,.35);}
+.themes button[aria-pressed="true"]{color:#0f2137;background:var(--gold);border-color:var(--gold);font-weight:600;}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-left:10px;}
+.lg{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--top-link);}
 .lg i{width:11px;height:11px;border-radius:2px;display:inline-block;}
-.chapters{background:rgba(23,48,78,.97);border-bottom:1px solid #0a1828;}
+.lg i.mk-y{background:var(--y);} .lg i.mk-r{background:var(--r);} .lg i.mk-b{background:var(--b);}
+.lg i.mk-g{background:var(--g);} .lg i.mk-p{background:var(--p);}
+.chapters{background:var(--navy2);border-bottom:1px solid var(--top-line);}
 .chapters-in{max-width:1560px;margin:0 auto;padding:0 28px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;}
 .chapters-in::-webkit-scrollbar{display:none;}
-.chapters a{color:#b8c9dc;text-decoration:none;font-size:12.5px;padding:10px 12px;white-space:nowrap;border-bottom:2px solid transparent;}
+.chapters a{color:var(--top-link);text-decoration:none;font-size:12.5px;font-weight:500;padding:10px 12px;white-space:nowrap;border-bottom:2px solid transparent;}
 .chapters a:hover{color:#fff;border-bottom-color:#7fa8d4;}
-#progress{position:fixed;top:0;left:0;height:2px;width:0;background:#5f9ae0;z-index:60;}
+#progress{position:fixed;top:0;left:0;height:2px;width:0;background:var(--gold);z-index:60;}
 .wrap{max-width:1560px;margin:0 auto;padding:34px 28px 80px;}
 .paper-meta{border-bottom:1px solid var(--rule);padding-bottom:18px;display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-end;}
 .paper-meta .title-en{font-family:"Lora",Georgia,serif;font-size:26px;line-height:1.4;font-weight:600;margin:0 0 8px;}
-.paper-meta .authors,.paper-meta h2{font-size:13px;color:var(--muted);line-height:1.6;}
-.paper-meta .pm-r{text-align:right;font-size:12px;color:var(--muted);line-height:1.8;flex:0 0 auto;margin-left:auto;align-self:flex-end;}
+.paper-meta .authors,.paper-meta h2{font-size:13px;font-weight:500;color:var(--muted);line-height:1.6;}
+.paper-meta .pm-r{text-align:right;font-size:12px;font-weight:500;color:var(--muted);line-height:1.8;flex:0 0 auto;margin-left:auto;align-self:flex-end;}
+
+/* 读前 N 问：只给问题，答案落在正文段落 */
+.preq{margin:26px 0 8px;border:1px solid var(--rule-mid);border-left:3px solid var(--gold);background:var(--preq-bg);padding:18px 22px 20px;}
+.preq-h{font-size:11px;letter-spacing:1.8px;color:var(--label);font-weight:600;margin-bottom:4px;}
+.preq-sub{font-size:12px;font-weight:500;color:var(--muted);margin-bottom:14px;}
+.preq ol{margin:0;padding-left:20px;}
+.preq li{font-weight:500;font-family:"Noto Serif SC","Songti SC",Georgia,serif;font-size:14.6px;line-height:1.95;margin-bottom:10px;}
+.preq li:last-child{margin-bottom:0;}
+.preq:empty{display:none;}
+.fig{margin:22px 0 26px;border:1px solid var(--rule);background:var(--fig-bg);padding:12px 14px 10px;scroll-margin-top:calc(var(--navH) + 8px);}
+.fig{position:relative;}
+.fig img{display:block;width:auto;max-width:100%;height:auto;margin:0 auto;}
+.fig-tools{position:absolute;top:10px;right:12px;display:none;gap:3px;padding:3px 4px;border-radius:6px;
+  background:var(--fig-bg);border:1px solid var(--rule);box-shadow:0 1px 4px rgba(0,0,0,.08);z-index:2;}
+html.js .fig-tools{display:flex;}
+.fig-tools button{font-family:inherit;font-size:13px;line-height:1;padding:3px 7px;cursor:pointer;border-radius:4px;
+  background:transparent;border:1px solid transparent;color:var(--ink);font-weight:500;min-width:22px;}
+.fig-tools button:hover{border-color:var(--rule);}
+.fig-tools button:disabled{opacity:.32;cursor:default;}
+.fig-pct{font-size:11.5px;font-weight:500;color:var(--muted);min-width:34px;text-align:center;
+  cursor:pointer;border:none;background:transparent;font-family:inherit;padding:3px 2px;border-radius:4px;}
+.fig-pct:hover{color:var(--ink);background:var(--chip-bg);}
+.fig figcaption{font-size:12.8px;font-weight:450;line-height:1.75;color:var(--muted);margin-top:9px;padding-top:8px;border-top:1px dashed var(--rule);}
+.fig figcaption b{color:var(--h-ink);font-weight:600;margin-right:4px;}
+.fig:empty{display:none;}
+.preq .pq-jump{font-family:"IBM Plex Sans","Noto Sans SC",sans-serif;font-size:11px;color:var(--jump);text-decoration:none;border-bottom:1px dotted var(--jump-line);margin-left:8px;white-space:nowrap;}
+
 h3.sec{font-family:"Lora",Georgia,"Songti SC",serif;font-size:21px;font-weight:600;margin:44px 0 4px;
-  padding-bottom:8px;border-bottom:2px solid var(--navy2);display:flex;align-items:baseline;gap:12px;scroll-margin-top:calc(var(--navH) + 8px);}
+  padding-bottom:8px;border-bottom:2px solid var(--navy2);display:flex;align-items:baseline;gap:12px;
+  scroll-margin-top:calc(var(--navH) + 8px);break-after:avoid;}
 h3.sec .en{font-size:13px;color:var(--muted);font-weight:400;}
 .pair{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);gap:0 42px;
   border-bottom:1px solid var(--rule);padding:22px 0 24px;scroll-margin-top:calc(var(--navH) + 8px);}
 .col-en,.col-note{min-width:0;}
-.en-text{font-family:"Lora",Georgia,"Songti SC","Noto Serif SC",serif;font-size:16.5px;line-height:1.92;margin:0;text-align:justify;}
-.zh-block{margin-top:16px;background:#f0ece2;border-left:2px solid #bfae8e;padding:14px 18px 15px;border-radius:0 4px 4px 0;}
-.zh-block .zh-label{font-size:10.5px;letter-spacing:1.6px;color:#8d7f66;font-weight:600;display:block;margin-bottom:7px;}
-.zh-text{font-family:"Noto Serif SC","Songti SC",Georgia,serif;font-size:15px;line-height:2;margin:0;text-align:justify;}
-.note{border-left:3px solid var(--navy2);background:#f5f2ea;padding:14px 16px 15px;border-radius:0 6px 6px 0;}
+.en-text{font-weight:500;font-family:"Lora",Georgia,"Songti SC","Noto Serif SC",serif;font-size:16.5px;line-height:1.92;margin:0;text-align:justify;}
+.zh-block{margin-top:16px;background:var(--zh-bg);border-left:2px solid var(--stop-border);padding:14px 18px 15px;border-radius:0 4px 4px 0;}
+.zh-block .zh-label{font-size:11px;letter-spacing:1.6px;color:var(--label);font-weight:600;display:block;margin-bottom:7px;}
+.zh-text{font-weight:500;font-family:"Noto Serif SC","Songti SC",Georgia,serif;font-size:15px;line-height:2;margin:0;text-align:justify;}
+/* 中文单语模式：左栏直接是中文原文，不挂译文块 */
+html[data-lang="zh"] .zh-block.src-block{margin-top:0;background:transparent;border-left:0;padding:0;}
+html[data-lang="zh"] .zh-block.src-block .zh-text{font-size:17px;line-height:2.05;}
+html[data-lang="zh"] .zh-block.zh-trans{display:none;}
+html[data-lang="zh"] .paper-meta .title-en{font-size:20px;}
+.note{border-left:3px solid var(--gold);background:var(--note-bg);padding:14px 16px 15px;border-radius:0 6px 6px 0;}
 .note-row{display:flex;gap:9px;margin-bottom:11px;}
 .note-row:last-child{margin-bottom:0;}
-.note-key{flex:0 0 64px;font-size:10.5px;color:#7a7668;letter-spacing:.6px;padding-top:2px;font-weight:600;}
-.note-val{font-size:13.3px;line-height:1.85;margin:0;}
-.note-val.em{color:#8a3b32;}
-.note-val.alt{color:#2f4f6f;}
-/* 停读点：每节末尾，逼读者先自己判断 */
-.stop-card{margin:26px 0 4px;border:1px dashed #b9ab8e;background:#fbf8f1;padding:16px 20px 18px;border-radius:4px;}
-.stop-h{font-size:10.5px;letter-spacing:1.8px;color:#8d7f66;font-weight:600;margin-bottom:9px;}
+.note-key{flex:0 0 64px;font-size:11px;color:var(--label2);letter-spacing:.6px;padding-top:2px;font-weight:600;}
+.note-val{font-size:13.6px;font-weight:500;line-height:1.85;margin:0;}
+.note-val.em{color:var(--em-ink);}
+.note-val.alt{color:var(--alt-ink);}
+/* 停读点：默认挂在关键证据段之后，节末兜底 */
+.stop-card{margin:22px 0 6px;border:1px dashed var(--stop-border);background:var(--preq-bg);padding:16px 20px 18px;border-radius:4px;}
+.stop-card.stop-sec{margin-top:28px;}
+.stop-h{font-size:11px;letter-spacing:1.8px;color:var(--label);font-weight:600;margin-bottom:9px;}
 .stop-q{font-family:"Noto Serif SC","Songti SC",Georgia,serif;font-size:14.8px;line-height:1.95;margin:0 0 12px;font-weight:600;}
-.stop-card details summary{cursor:pointer;font-size:12px;color:#3a5a80;font-weight:600;list-style:none;outline:none;}
+.stop-card details summary{cursor:pointer;font-size:12px;color:var(--jump2);font-weight:600;list-style:none;outline:none;}
 .stop-card details summary::-webkit-details-marker{display:none;}
 .stop-card details summary::before{content:"▸ 看答案";}
 .stop-card details[open] summary::before{content:"▾ 收起";}
-.stop-a{font-size:13.2px;line-height:1.95;color:#3c4350;margin:11px 0 0;padding-left:13px;border-left:2px solid #cfc2a8;}
-.chip{display:inline-block;font-size:11px;padding:2px 9px;border-radius:20px;background:#dde6f0;color:#1f3a5c;font-weight:600;}
+.stop-a{font-size:13.5px;font-weight:500;line-height:1.95;color:var(--stop-ink);margin:11px 0 0;padding-left:13px;border-left:2px solid var(--stop-bar);}
+.chip{display:inline-block;font-size:11px;padding:2px 9px;border-radius:20px;background:var(--chip-bg);color:var(--chip-ink);font-weight:600;}
+.chip.fn-y{background:var(--y);} .chip.fn-r{background:var(--r);} .chip.fn-b{background:var(--b);}
+.chip.fn-g{background:var(--g);} .chip.fn-p{background:var(--p);}
 mark{background:transparent;color:inherit;padding:0 1px;}
 mark.y{box-shadow:inset 0 -0.56em 0 var(--y);}
 mark.r{box-shadow:inset 0 -0.56em 0 var(--r);}
 mark.b{box-shadow:inset 0 -0.56em 0 var(--b);}
 mark.g{box-shadow:inset 0 -0.56em 0 var(--g);}
 mark.p{box-shadow:inset 0 -0.56em 0 var(--p);}
-.skeleton{margin-top:60px;background:var(--navy);color:#e9eef5;border-radius:10px;padding:38px 40px 40px;scroll-margin-top:calc(var(--navH) + 8px);}
+
+/* 论证总览：底色与正文同为 --paper，靠淡金卡片与左竖线分层 */
+.skeleton{margin-top:60px;background:var(--paper);color:var(--ink);border-radius:10px;padding:38px 40px 40px;scroll-margin-top:calc(var(--navH) + 8px);}
 .skeleton h3{font-family:"Lora",Georgia,"Songti SC",serif;font-size:22px;margin:0 0 6px;}
-.skeleton .sk-sub{font-size:12.5px;color:#93a9c2;margin-bottom:28px;}
-.flow{display:flex;flex-wrap:wrap;margin-bottom:34px;}
-.flow-step{flex:1 1 150px;min-width:150px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.1);padding:14px 16px;}
-.flow-step .no{font-size:10.5px;color:#6f8aa8;letter-spacing:1.4px;}
-.flow-step .nm{font-size:14px;font-weight:600;margin:5px 0 6px;color:#fff;}
-.flow-step .ds{font-size:11.8px;color:#a8bcd2;line-height:1.65;}
-.sk-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;}
-.sk-card{background:rgba(255,255,255,.05);border-left:3px solid #5f9ae0;padding:16px 18px;}
-.sk-card.warn{border-left-color:#e08a72;}
-.sk-card h4{margin:0 0 8px;font-size:12px;letter-spacing:1.2px;color:#8fb0d2;}
-.sk-card p{margin:0;font-size:13.5px;line-height:1.85;color:#dce6f2;}
-.sk-card .big{font-family:"Lora",Georgia,"Songti SC",serif;font-size:16px;line-height:1.8;color:#fff;}
+.skeleton .sk-sub{font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:28px;}
+.flow{display:flex;flex-wrap:wrap;}
+.flow-step{flex:1 1 150px;min-width:150px;background:var(--card);border:1px solid var(--rule);padding:14px 16px;}
+.flow-step .no{font-size:11px;color:var(--no-ink);letter-spacing:1.4px;}
+.flow-step .nm{font-size:14px;font-weight:600;margin:5px 0 6px;color:var(--ink);}
+.flow-step .ds{font-size:12.4px;font-weight:500;color:var(--soft-ink);line-height:1.65;}
+.sk-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:30px;}
+.sk-card{background:var(--card);border-left:3px solid #5f9ae0;padding:16px 18px;}
+.sk-card.warn{border-left-color:var(--warn);}
+.sk-card h4{margin:0 0 8px;font-size:12px;font-weight:500;letter-spacing:1.2px;color:var(--h-ink);}
+.sk-card p{margin:0;font-weight:450;font-size:13.5px;line-height:1.85;color:var(--soft-ink);}
+.sk-card .big{font-family:"Lora",Georgia,"Songti SC",serif;font-size:16px;line-height:1.8;color:var(--ink);}
+
+
 .toTop{position:fixed;right:22px;bottom:22px;width:42px;height:42px;border-radius:50%;background:var(--navy2);color:#fff;border:none;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:.2s;z-index:40;}
 .toTop.on{opacity:.92;pointer-events:auto;}
+
 @media print{
+  .themes{display:none;}
+  html[data-theme]{--paper:#fff;--ink:#111;--muted:#444;--soft-ink:#222;--h-ink:#000;
+    --rule:#bbb;--rule-mid:#ccc;--card:#fff;--zh-bg:#fff;--note-bg:#fff;--preq-bg:#fff;--fig-bg:#fff;
+    --label:#333;--label2:#333;--jump:#333;--jump2:#333;--jump-line:#bbb;--stop-bar:#888;
+    --stop-border:#999;--stop-ink:#222;--no-ink:#333;--chip-bg:#eee;--chip-ink:#111;
+    --em-ink:#8a3b32;--alt-ink:#2f4f6f;
+    --y:#fff3c4;--r:#ffe0dc;--b:#e2eeff;--g:#e2f3e2;--p:#ece2fa;
+    --y:#f6e8b0;--r:#f6d6d0;--b:#dbe7f5;--g:#dbead8;--p:#e6ddf2;}
+  @page{size:A4;margin:12mm 13mm;}
   #progress,.toTop,.chapters{display:none!important;}
-  .topbar{position:static;background:#fff;color:#000;border-bottom:2px solid #000;}
-  .topbar .legend{display:none;} .brand h1{color:#000;}
+  .topbar{position:static;background:#fff;color:#000;border-bottom:1px solid #000;}
+  .topbar .legend{display:none;} .brand h1{color:#000;} .brand .sub{color:#444;}
   .wrap{padding:0;max-width:none;}
   .pair{grid-template-columns:1fr;page-break-inside:avoid;gap:10px;}
-  .skeleton{background:#fff;color:#000;border:2px solid #000;}
-  .skeleton .sk-sub,.flow-step .ds,.sk-card p{color:#333;}
-  .flow-step,.sk-card{background:#fff;border-color:#999;}
+  h3.sec{break-after:avoid;page-break-after:avoid;}
+  .skeleton,.flow-step,.sk-card{background:#fff;border-color:#999;}
+  .skeleton{color:#222;}
+  .skeleton .sk-sub,.flow-step .ds,.flow-step .no,.sk-card p,.sk-card h4{color:#222;}
+  .flow-step .nm,.sk-card .big,.skeleton h3{color:#000;}
+  .stop-card{page-break-inside:avoid;break-inside:avoid;}
+  .stop-card details summary{display:none;}
+  .stop-card details{display:block;}
+  .preq{page-break-after:avoid;}
+  .fig{page-break-inside:avoid;border-color:#999;padding:6px 8px 4px;margin:14px 0 18px;}
+  .fig img{filter:none!important;}
+  .fig-tools{display:none!important;}
+  .fig figcaption{font-size:11px;color:#333;}
+  .fig figcaption b{color:#000;}
 }
 @media (max-width:1080px){
   .pair{grid-template-columns:1fr;gap:16px 0;}
@@ -116,10 +225,19 @@ mark.p{box-shadow:inset 0 -0.56em 0 var(--p);}
   .paper-meta .title-en{font-size:20px;}
   .en-text{font-size:15.5px;line-height:1.8;}
   .zh-text{font-size:14.2px;line-height:1.9;}
-  .skeleton{padding:26px 20px 30px;}
+  html[data-lang="zh"] .zh-block.src-block .zh-text{font-size:15.5px;line-height:1.9;}
   h3.sec{font-size:18px;margin-top:34px;}
+  .preq{padding:14px 16px 16px;}
+  .preq li{font-size:14px;}
 }
 </style>
+<script>
+(function(){try{var v=localStorage.getItem('par-theme');
+  if(!v) v=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+  if(v!=='light') document.documentElement.setAttribute('data-theme',v);
+  document.documentElement.setAttribute('data-theme-set',v);}catch(e){}
+  document.documentElement.className += ' js';})();
+</script>
 </head>
 <body>
 <div id="progress"></div>
@@ -130,15 +248,20 @@ mark.p{box-shadow:inset 0 -0.56em 0 var(--p);}
       <h1>__PAPER_TITLE_CN__</h1>
       <span class="sub">__COURSE__ · 文献精读 ｜ 论证结构双栏批注</span>
     </div>
+    <div class="themes" role="group" aria-label="配色模式">
+      <button type="button" data-th="light" title="纸色（默认）" aria-pressed="true">纸</button>
+      <button type="button" data-th="sepia" title="护眼（降蓝光）" aria-pressed="false">护</button>
+      <button type="button" data-th="dark" title="暗色" aria-pressed="false">暗</button>
+    </div>
     <div class="legend">
-      <span class="lg"><i style="background:#ffe9a8"></i>核心论点</span>
-      <span class="lg"><i style="background:#ffd2cd"></i>关键概念</span>
-      <span class="lg"><i style="background:#cfe4ff"></i>实证证据</span>
-      <span class="lg"><i style="background:#cfeccf"></i>让步反驳</span>
-      <span class="lg"><i style="background:#e4d7f8"></i>方法论</span>
+      <span class="lg"><i class="mk-y"></i>核心论点</span>
+      <span class="lg"><i class="mk-r"></i>关键概念</span>
+      <span class="lg"><i class="mk-b"></i>实证证据</span>
+      <span class="lg"><i class="mk-g"></i>让步反驳</span>
+      <span class="lg"><i class="mk-p"></i>方法论</span>
     </div>
   </div>
-  <nav class="chapters"><div class="chapters-in">__CHAPTER_LINKS__<a href="#s-skeleton">论证总览</a></div></nav>
+  <nav class="chapters"><div class="chapters-in"><a href="#s-skeleton">论证总览</a></div></nav>
 </header>
 
 <main class="wrap">
@@ -148,8 +271,10 @@ mark.p{box-shadow:inset 0 -0.56em 0 var(--p);}
       <p class="title-en">__PAPER_TITLE_EN__</p>
       <p class="authors">__AUTHORS__</p>
     </div>
-    <div class="pm-r">批注维度<br><b>段落功能 / 逻辑角色 / 论证技巧与漏洞 / 替代解释</b><br>全文 0 段 · 逐段对照 · 每节末设停读点</div>
+    <div class="pm-r">批注维度<br><b>段落功能 / 逻辑角色 / 论证技巧与漏洞 / 替代解释</b><br>全文 0 段 · 逐段对照 · 关键证据后设停读点</div>
   </div>
+
+  <div id="preq" class="preq"></div>
 
   <div id="content"></div>
 
@@ -172,60 +297,157 @@ mark.p{box-shadow:inset 0 -0.56em 0 var(--p);}
 
 <button class="toTop" id="toTop" aria-label="回到顶部">↑</button>
 
-<script id="render-src">
+<script id="data-src">
+const MODE = 'bilingual';
 const DATA = [
 {id:'s-abs', title:'摘要', en:'Abstract', blocks:[
-{en:`Here goes the <mark class="y">thesis sentence</mark> of the paper, with <mark class="b">the key number (0.000)</mark> highlighted.`,
+{id:'abs-1',
+ en:`Here goes the <mark class="y">thesis sentence</mark> of the paper, with <mark class="b">the key number (0.000)</mark> highlighted.`,
  zh:`这里是中文译文，意译，不加高亮，读起来像中文学术论文。`,
  fn:'结论先行', role:'这段在整条论证链中的位置。',
- note:'可核查的论证技巧或漏洞：给出具体数字、具体设计缺陷，不写空话。'}
+ note:'可核查的论证技巧或漏洞：给出具体数字、具体设计缺陷，不写空话。',
+ alt:'这段结果还能怎么解释；作者的实验排除了哪种、留下了哪种。'}
 ]}
 ];
+const PREQ = [
+{q:'示例问题：先猜一个数，再读正文验证。', anchor:'abs-1'}
+];
+</script>
 
-// 渲染（模板占位；交付前由 prerender.js 替换为静态 DOM 并剥离本脚本）
+<script id="render-src">
+// 渲染（模板占位；交付前由 prerender.js 换成静态 DOM 并剥离本脚本）
 const fnColor = f => {
-  if(/结论|主张|升级|收束/.test(f)) return '#ffe9a8';
-  if(/证据|结果|定位/.test(f)) return '#cfe4ff';
-  if(/让步|消解|先例/.test(f)) return '#cfeccf';
-  if(/方法|预处理|架构|训练|形式化|扩展|设定|引入/.test(f)) return '#e4d7f8';
-  return '#ffd2cd';
+  if(/结论|主张|升级|收束/.test(f)) return 'y';
+  if(/证据|结果|定位/.test(f)) return 'b';
+  if(/让步|消解|先例/.test(f)) return 'g';
+  if(/方法|预处理|架构|训练|形式化|扩展|设定|引入/.test(f)) return 'p';
+  return 'r';
 };
-const el = (t,c) => { const e=document.createElement(t); if(c) e.className=c; return e; };
+const LANG = (typeof MODE === 'string' ? MODE : 'bilingual');
+document.documentElement.setAttribute('data-lang', LANG);
+
+const noteHtml = b =>
+  `<div class="note-row"><div class="note-key">段落功能</div><div class="note-val"><span class="chip fn-${fnColor(b.fn)}">${b.fn}</span></div></div>`
+  + `<div class="note-row"><div class="note-key">逻辑角色</div><div class="note-val">${b.role}</div></div>`
+  + `<div class="note-row"><div class="note-key">技巧 / 漏洞</div><div class="note-val em">${b.note}</div></div>`
+  + (b.alt ? `<div class="note-row"><div class="note-key">替代解释</div><div class="note-val alt">${b.alt}</div></div>` : '');
+
+const leftHtml = b => LANG === 'zh'
+  ? `<div class="zh-block src-block"><span class="zh-label">原 文</span><p class="zh-text src-text">${b.src}</p></div>`
+  : `<p class="en-text">${b.en}</p>`
+    + (b.zh ? `<div class="zh-block zh-trans"><span class="zh-label">中 文 译 文</span><p class="zh-text">${b.zh}</p></div>` : '');
+
+const stopHtml = (st, scope) =>
+  `<div class="stop-card stop-${scope}"><div class="stop-h">STOP · 停读点</div>`
+  + `<p class="stop-q">${st.q}</p>`
+  + `<details><summary></summary><p class="stop-a">${st.a}</p></details></div>`;
+
+const content = document.getElementById('content');
 DATA.forEach(sec=>{
-  const h = el('h3','sec'); h.id = sec.id;
-  h.innerHTML = `${sec.title}<span class="en">${sec.en}</span>`;
-  document.getElementById('content').appendChild(h);
+  const enTag = (LANG === 'zh' || !sec.en) ? '' : `<span class="en">${sec.en}</span>`;
+  content.insertAdjacentHTML('beforeend', `<h3 class="sec" id="${sec.id}">${sec.title}${enTag}</h3>`);
+// FIGS_IN 由 build 注入（含内联 data URI）；数据文件里的 FIGS 只写 file/alt/cap/note
+const FIGS_MAP = (typeof FIGS_IN === 'object' && FIGS_IN) ? FIGS_IN : {};
+const figHtml = k => {
+  const f = FIGS_MAP[k];
+  if (!f) return '';
+  const tools = `<div class="fig-tools" role="group" aria-label="调整插图大小">`
+    + `<button type="button" data-step="-1" aria-label="缩小">−</button>`
+    + `<button type="button" class="fig-pct" title="点一下回到 100% 默认宽度（适应栏宽的最大显示尺寸）">100%</button>`
+    + `<button type="button" data-step="1" aria-label="放大">+</button>`
+    + `</div>`;
+  return `<figure class="fig" id="f-${k}">${tools}<img src="${f.src}" alt="${f.alt}" loading="lazy" decoding="async">`
+    + `<figcaption><b>${f.cap}</b>${f.note ? ' · ' + f.note : ''}</figcaption></figure>`;
+};
+
   sec.blocks.forEach(b=>{
-    const pair = el('div','pair'), left = el('div','col-en'), right = el('div','col-note');
-    const p = el('p','en-text'); p.innerHTML = b.en;
-    const zb = el('div','zh-block');
-    zb.innerHTML = `<span class="zh-label">中 文 译 文</span><p class="zh-text">${b.zh}</p>`;
-    left.appendChild(p); left.appendChild(zb);
-    const note = el('div','note');
-    note.innerHTML = `<div class="note-row"><div class="note-key">段落功能</div><div class="note-val"><span class="chip" style="background:${fnColor(b.fn)}">${b.fn}</span></div></div>`
-      + `<div class="note-row"><div class="note-key">逻辑角色</div><div class="note-val">${b.role}</div></div>`
-      + `<div class="note-row"><div class="note-key">技巧 / 漏洞</div><div class="note-val em">${b.note}</div></div>`
-      + (b.alt ? `<div class="note-row"><div class="note-key">替代解释</div><div class="note-val alt">${b.alt}</div></div>` : '');
-    right.appendChild(note);
-    pair.appendChild(left); pair.appendChild(right);
-    document.getElementById('content').appendChild(pair);
+    content.insertAdjacentHTML('beforeend',
+      `<div class="pair" id="b-${b.id}"><div class="col-en">${leftHtml(b)}</div>`
+      + `<div class="col-note"><div class="note">${noteHtml(b)}</div></div></div>`);
+    if(b.fig) content.insertAdjacentHTML('beforeend', figHtml(b.fig));
+    if(b.stop) content.insertAdjacentHTML('beforeend', stopHtml(b.stop, 'block'));
   });
-  if(sec.stop){
-    const sc = el('div','stop-card');
-    sc.innerHTML = `<div class="stop-h">STOP · 停读点</div><p class="stop-q">${sec.stop.q}</p>`
-      + `<details><summary></summary><p class="stop-a">${sec.stop.a}</p></details>`;
-    document.getElementById('content').appendChild(sc);
-  }
+  if(sec.stop) content.insertAdjacentHTML('beforeend', stopHtml(sec.stop, 'sec'));
 });
 
-const bar = document.getElementById('progress'), top = document.getElementById('toTop');
+document.getElementById('preq').innerHTML = PREQ.length
+  ? `<div class="preq-h">读前 ${PREQ.length} 问 · 先猜再读</div>`
+    + `<div class="preq-sub">先猜再读：带着数字预期读到对应段落，自己核对（答案在对应段落的批注与停读点里）</div>`
+    + '<ol>' + PREQ.map(p=>`<li>${p.q}<a class="pq-jump" href="#b-${p.anchor}">跳到落点</a></li>`).join('') + '</ol>'
+  : '';
+
+</script>
+<script>
+const bar = document.getElementById('progress'), btnTop = document.getElementById('toTop');
+// 插图大小：−／+ 缩放，100% = min(原图宽, 栏宽)，每张图独立记忆（par-figw: {figId: 百分比}）
+(function(){
+  const STEP = 10, MIN = 30, MAX = 100;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('par-figw') || '{}'); } catch (e) {}
+  const state = {};   // 记百分比，0 表示还没算过
+  const draw = (fig) => {
+    const img = fig.querySelector('img'), pct = fig.querySelector('.fig-pct');
+    const p = state[fig.id] || 100;
+    const nat = img.naturalWidth;
+    if (nat) {   // 100% = min(原图宽, 栏宽)；再按百分比缩放，手机小屏也能真缩小
+      const base = Math.min(nat, fig.clientWidth - 28);
+      img.style.width = Math.round(base * p / 100) + 'px';
+    } else {     // 还没加载：先记百分比，load 后重画
+      img.style.width = '';
+      img.addEventListener('load', () => draw(fig), { once: true });
+    }
+    pct.textContent = p + '%';
+    fig.querySelector('[data-step="-1"]').disabled = p <= MIN;
+    fig.querySelector('[data-step="1"]').disabled = p >= MAX;
+  };
+  document.querySelectorAll('figure.fig').forEach(fig => {
+    const s = parseInt(saved[fig.id], 10);
+    state[fig.id] = (s >= MIN && s <= MAX) ? s : 100;
+    draw(fig);
+  });
+  const save = (id) => { saved[id] = String(state[id]); try { localStorage.setItem('par-figw', JSON.stringify(saved)); } catch (e) {} };
+  document.querySelectorAll('.fig-tools button[data-step]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const fig = btn.closest('figure.fig'), d = parseInt(btn.dataset.step, 10);
+      const next = (state[fig.id] || 100) + d * STEP;
+      state[fig.id] = Math.max(MIN, Math.min(MAX, next));
+      draw(fig); save(fig.id);
+    });
+  });
+  document.querySelectorAll('.fig-tools .fig-pct').forEach(b => {
+    b.addEventListener('click', () => {
+      const fig = b.closest('figure.fig');
+      state[fig.id] = 100; draw(fig); save(fig.id);
+    });
+  });
+  let rt;
+  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => document.querySelectorAll('figure.fig').forEach(draw), 150); });
+})();
+// 三档配色：纸色 / 护眼 / 暗色；选择记在 localStorage，首屏按系统偏好
+(function(){
+  const btns = [...document.querySelectorAll('.themes button')];
+  const cur = document.documentElement.getAttribute('data-theme-set') || 'light';
+  const mark = v => btns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.th === v)));
+  mark(cur);
+  btns.forEach(b => b.addEventListener('click', () => {
+    const v = b.dataset.th;
+    if (v === 'light') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', v);
+    document.documentElement.setAttribute('data-theme-set', v);
+    try { localStorage.setItem('par-theme', v); } catch (e) {}
+    mark(v);
+  }));
+})();
 window.addEventListener('scroll', function(){
   const h = document.documentElement, max = h.scrollHeight - h.clientHeight;
   bar.style.width = (max > 0 ? (h.scrollTop / max * 100) : 0) + '%';
-  top.classList.toggle('on', h.scrollTop > 600);
+  btnTop.classList.toggle('on', h.scrollTop > 600);
 }, {passive:true});
-top.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
-window.addEventListener('beforeprint', function(){ document.querySelectorAll('.stop-card details').forEach(d=>d.open=true); });
+btnTop.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+window.addEventListener('beforeprint', function(){
+  document.querySelectorAll('.stop-card details').forEach(function(d){ d.open = true; });
+});
+window.__RAN = true;
 </script>
 </body>
 </html>
